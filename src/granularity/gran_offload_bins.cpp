@@ -107,7 +107,7 @@ namespace Gran_Offload_Bins
 
   int gran_offload_bins_clean()
   {
-    return -1; 
+    return 0;
   }
 
   int gran_offload_bins_thread_req()

@@ -19,7 +19,7 @@ namespace Gran_Fine
 
   int gran_fine_clean()
   {
-    return -1; 
+    return 0;
   }
 
   int gran_fine_thread_req()

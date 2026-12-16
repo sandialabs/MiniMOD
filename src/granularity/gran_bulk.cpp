@@ -19,7 +19,7 @@ namespace Gran_Bulk
 
   int gran_bulk_clean()
   {
-    return -1; 
+    return 0;
   }
 
   int gran_bulk_thread_req()

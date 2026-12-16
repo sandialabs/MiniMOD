@@ -30,12 +30,13 @@ typedef struct
 
 int gran_init               ();
 int gran_load               (char* name);
-int gran_thread_req         (); 
+int gran_clean              ();
+int gran_thread_req         ();
 int gran_stencil_init       (gran_request** request, void*** recv_bufs, void** send_bufs, int* recv_ids, int* send_ids, int* num_entries, int* entry_size, int num_directions);
 int gran_stencil_start      (gran_request*);
 int gran_stencil_ready      (gran_request*, int direction, int entry);
 int gran_stencil_end        (gran_request*);
-int gran_stencil_finish     (gran_request*); 
+int gran_stencil_finish     (gran_request*);
 
 #include"granularity/gran_bulk.h" 
 #include"granularity/gran_fine.h"

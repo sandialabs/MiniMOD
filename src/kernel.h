@@ -31,9 +31,7 @@ int kernel_run();
 int kernel_clean();
 
 
-#include"kernel/kernel_sample.h" 
-#include"kernel/kernel_sample_thread.h"
-#include"kernel/kernel_sample_threads.h"
+#include"kernel/kernel_heat_diffusion_2d.h"
 #include"kernel/kernel_cmb.h"
 #include"kernel/kernel_collective_bench.h"
 #include"kernel/kernel_channel_bench.h"

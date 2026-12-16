@@ -9,13 +9,10 @@
 #include <string.h>
 #include <getopt.h>
 
-#include <stdint.h> 
-#include <time.h>  
-#include <inttypes.h> 
-
-#include <boost/random/normal_distribution.hpp>
-#include <boost/random/mersenne_twister.hpp>
-#include <boost/random/variate_generator.hpp>
+#include <stdint.h>
+#include <time.h>
+#include <inttypes.h>
+#include <random>
 
 #define BILLION 1000000000L
 
@@ -149,23 +146,22 @@ int kernel_cmb_parse_args(void* _data, int argc, char** argv)
     foobar[i] = argv[i-1];
   }
   
-  #define OPTIONAL 2
   static struct option long_options[] = {
-          {"p", OPTIONAL, NULL, 0 },
-          {"i", OPTIONAL, NULL, 1 },
-          {"m", OPTIONAL, NULL, 2 },
-          {"s", OPTIONAL, NULL, 3 },
-          {"c", OPTIONAL, NULL, 4 },
-          {"n", OPTIONAL, NULL, 5 },
-          {"o", OPTIONAL, NULL, 6 },
-          {"t", OPTIONAL, NULL, 7 },
-          {"ct", OPTIONAL, NULL, 8 },
-          {"cn", OPTIONAL, NULL, 9 },
-          {"v", OPTIONAL, NULL, 10 },
-          {"b", OPTIONAL, NULL, 11 },
-          {"f", OPTIONAL, NULL, 12 },
-          {"l", OPTIONAL, NULL, 13 },
-          {"h", OPTIONAL, NULL, 14 },
+          {"p", required_argument, NULL, 0 },
+          {"i", required_argument, NULL, 1 },
+          {"m", required_argument, NULL, 2 },
+          {"s", required_argument, NULL, 3 },
+          {"c", required_argument, NULL, 4 },
+          {"n", required_argument, NULL, 5 },
+          {"o", no_argument, NULL, 6 },
+          {"t", required_argument, NULL, 7 },
+          {"ct", required_argument, NULL, 8 },
+          {"cn", required_argument, NULL, 9 },
+          {"v", no_argument, NULL, 10 },
+          {"b", required_argument, NULL, 11 },
+          {"f", required_argument, NULL, 12 },
+          {"l", no_argument, NULL, 13 },
+          {"h", no_argument, NULL, 14 },
           {0,0,0,0}
   };
 
@@ -450,25 +446,25 @@ int kernel_cmb_run(void* _kernel_data)
   struct timespec start_time;
   struct timespec end_time;
 
-  threads_request* t_req;
-  threads_init(&t_req, kernel_data->threads);
+  threads_request* t_req = NULL;
 
-  int err = 0;
-  
+  int err = threads_init(&t_req, kernel_data->threads);
+
   int file_input = kernel_data->filename[0] ? 1 : 0;
-  FILE* fp;
+  FILE* fp = NULL;
   if (file_input)
   {
     fp = fopen(kernel_data->filename , "r");
     if(fp == NULL) {
       printf("Error opening provided comptime file.");
-      return(-1);
+      threads_clean(t_req);
+      free(args);
+      return -1;
     }
   }
 
-  boost::mt19937 rng; 
-  boost::normal_distribution<> nd(kernel_data->comp_time, kernel_data->noise);
-  boost::variate_generator<boost::mt19937&, boost::normal_distribution<>> vg(rng, nd);
+  std::mt19937 rng;
+  std::normal_distribution<double> nd(kernel_data->comp_time, kernel_data->noise);
 
   
   for (int i = 0 ; i <kernel_data->niters ; ++i) {
@@ -498,7 +494,14 @@ int kernel_cmb_run(void* _kernel_data)
       int t = 0;
       char tmp_buffer[256];
       
-      fgets(tmp_buffer, INT_MAX, fp);
+      if (fgets(tmp_buffer, sizeof(tmp_buffer), fp) == NULL)
+      {
+        printf("Error reading provided comptime file.");
+        fclose(fp);
+        threads_clean(t_req);
+        free(args);
+        return -1;
+      }
       
       char *token = strtok(tmp_buffer, ",");
       while (token) { 
@@ -522,7 +525,7 @@ int kernel_cmb_run(void* _kernel_data)
       for (int t = 0; t < kernel_data->threads; ++t)
       {
         
-        double sample = vg();
+        double sample = nd(rng);
         kernel_data->comp_thread[t] = (sample > 0) ? (uint64_t)sample : 0;
 
       }
@@ -600,10 +603,15 @@ int kernel_cmb_run(void* _kernel_data)
 
   fflush(stdout);
   comm_barrier();
- 
+
+  if (fp != NULL)
+  {
+    fclose(fp);
+  }
+  threads_clean(t_req);
   free(args);
 
-  return 0;
+  return err;
 }
 
 int kernel_cmb_clean(void* _kernel_data)

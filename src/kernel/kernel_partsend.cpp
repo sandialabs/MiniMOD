@@ -21,10 +21,10 @@
 
 
 
-double doTest21( int rank, int, char*, char*, int, size_t, double, double );
-int kernel_partsend_doTest21_func( int thread_num, int num_threads, void* args);
+double kernel_partsend_run_trial( int rank, int, char*, char*, int, size_t, double, double );
+int kernel_partsend_worker_func( int thread_num, int num_threads, void* args);
 
-struct Args {
+struct kernel_partsend_options {
 	int threadModel;
 	int test;
 	int numIterations;
@@ -37,7 +37,7 @@ struct Args {
 	double noise;
 }; 
 
-struct kernel_partsend_doTest21_args {
+struct kernel_partsend_trial_args {
     int rank;
     int numIterations;
     long sleep;
@@ -52,7 +52,7 @@ struct kernel_partsend_doTest21_args {
 
 typedef struct
 {
-	Args* args;
+	kernel_partsend_options* args;
 } kernel_partsend_data;
 
 
@@ -61,16 +61,18 @@ char** kernel_partsend_argv_temp;
 char** gran_send_bufs;
 char** gran_recv_bufs;
 
-std::string getThreadModelStr(int model)
+std::string kernel_partsend_thread_model_str(int model)
 {
 	switch(model) {
 		case MPI_THREAD_MULTIPLE: return "Multiple";
 		case MPI_THREAD_SERIALIZED: return "Serial";
+		default:
+			assert(0);
+			return "Unknown";
 	}
-	assert(0);
 }
 
-int parseArgs( int argc, char* argv[], Args* args )
+int kernel_partsend_parse_cli_args( int argc, char* argv[], kernel_partsend_options* args )
 {
         #define OPTIONAL 2
         static struct option long_options[] = {
@@ -149,7 +151,7 @@ int kernel_partsend_init(void** kernel_data, int id, int job_size)
         int rc;
 
 	kernel_partsend_data* data = (kernel_partsend_data*) malloc(sizeof(kernel_partsend_data));
-	Args* args = (Args*) malloc(sizeof(Args));
+	kernel_partsend_options* args = (kernel_partsend_options*) malloc(sizeof(kernel_partsend_options));
 	args->threadModel = MPI_THREAD_MULTIPLE;
 	args->test = 21;
 	args->numThreads = 0;
@@ -185,7 +187,7 @@ int kernel_partsend_run(void* _kernel_data)
     int rc;
 
     kernel_partsend_data* data = (kernel_partsend_data*) _kernel_data;
-    Args* args = data->args;
+    kernel_partsend_options* args = data->args;
 
 
 
@@ -226,7 +228,7 @@ int kernel_partsend_run(void* _kernel_data)
 			double start = MPI_Wtime();
 
 			comm_barrier();
-                        duration = doTest21( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
+                        duration = kernel_partsend_run_trial( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
 			double stop = MPI_Wtime();
 			if ( 0 == rank ) {
 				double bandwidth = bufSize * args->numIterations / duration; 
@@ -246,7 +248,7 @@ int kernel_partsend_run(void* _kernel_data)
 		double start = MPI_Wtime();
 
 		comm_barrier();
-                duration = doTest21( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
+                duration = kernel_partsend_run_trial( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
 		double stop = MPI_Wtime();
 		if ( 0 == rank ) {
 			double bandwidth = bufSize * args->numIterations / duration; 
@@ -281,7 +283,7 @@ int kernel_partsend_load(kernelfuncs* funcs)
   return 0;
 }
 
-double doTest21( int rank, int numIterations, char* sendBuf, char* recvBuf, int numThreads, size_t threadPart, double compTime, double noise )
+double kernel_partsend_run_trial( int rank, int numIterations, char* sendBuf, char* recvBuf, int numThreads, size_t threadPart, double compTime, double noise )
 {
 #ifdef MPI_PARALLEL
     MPIX_Request myReq;  
@@ -377,9 +379,10 @@ double doTest21( int rank, int numIterations, char* sendBuf, char* recvBuf, int 
     free(num_entries);
     free(entry_sizes);
 
-    
-    threads_request* t_req;
-    threads_init(&t_req, numThreads);
+
+    threads_request* t_req = NULL;
+    err = threads_init(&t_req, numThreads);
+    assert(err == 0);
 
     start = MPI_Wtime();
     srand(time(NULL));
@@ -388,7 +391,7 @@ double doTest21( int rank, int numIterations, char* sendBuf, char* recvBuf, int 
     long sleepPlus = (compTime + ( compTime * noise)) * 1000000000 ;
 
     
-    kernel_partsend_doTest21_args* args = (kernel_partsend_doTest21_args*) malloc(sizeof(kernel_partsend_doTest21_args));
+    kernel_partsend_trial_args* args = (kernel_partsend_trial_args*) malloc(sizeof(kernel_partsend_trial_args));
     args->rank = rank;
     args->numIterations = numIterations;
     args->sleep = sleep;
@@ -399,7 +402,7 @@ double doTest21( int rank, int numIterations, char* sendBuf, char* recvBuf, int 
     args->threadPart = threadPart;
     args->myReq = myReq;
 #endif
-    threads_run(t_req, &kernel_partsend_doTest21_func, args);
+    threads_run(t_req, &kernel_partsend_worker_func, args);
 
 #ifdef SINGLE_THREADED
 
@@ -487,29 +490,33 @@ double doTest21( int rank, int numIterations, char* sendBuf, char* recvBuf, int 
     
     double duration = MPI_Wtime() - start;
 
-    if ( numThreads > 1 ) 
+    if ( numThreads > 1 )
     {
         duration -=  sleepPlus / 1000000000.0 * numIterations;
-    } 
-    else 
+    }
+    else
     {
         duration -=  sleep / 1000000000.0 * numIterations;
     }
-    return duration;  
+
+    threads_clean(t_req);
+    gran_stencil_finish(gran_req);
+    free(args);
+    return duration;
 }
 
-int kernel_partsend_doTest21_func( int thread_num, int num_threads, void* args)
+int kernel_partsend_worker_func( int thread_num, int num_threads, void* args)
 {
-    kernel_partsend_doTest21_args* doTest21_args = (kernel_partsend_doTest21_args*) args;
-    int rank = doTest21_args->rank;
-    int numIterations = doTest21_args->numIterations;
-    long sleep = doTest21_args->sleep;
-    long sleepPlus = doTest21_args->sleepPlus;
-    gran_request* gran_req = doTest21_args->gran_req;
+    kernel_partsend_trial_args* trial_args = (kernel_partsend_trial_args*) args;
+    int rank = trial_args->rank;
+    int numIterations = trial_args->numIterations;
+    long sleep = trial_args->sleep;
+    long sleepPlus = trial_args->sleepPlus;
+    gran_request* gran_req = trial_args->gran_req;
 #ifdef MPI_PARALLEL
-    char* recvBuf = doTest21_args->recvBuf;
-    size_t threadPart = doTest21_args->threadPart;
-    MPIX_Request myReq = doTest21_args->myReq;
+    char* recvBuf = trial_args->recvBuf;
+    size_t threadPart = trial_args->threadPart;
+    MPIX_Request myReq = trial_args->myReq;
 #endif
 
     int rc;

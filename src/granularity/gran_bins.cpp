@@ -26,7 +26,7 @@ namespace Gran_Bins {
   }
 
   int gran_bins_clean() {
-    return -1; 
+    return 0;
   }
 
   int gran_bins_thread_req() {

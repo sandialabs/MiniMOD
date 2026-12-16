@@ -3,7 +3,7 @@
  * Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains 
  * certain rights in this software. */
 
-#include "kernel_sample.h"
+#include "kernel_gran_bench.h"
 #include <string.h>
 #include <sys/stat.h>
 #include <ctime> 

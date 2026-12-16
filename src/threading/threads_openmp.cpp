@@ -5,19 +5,22 @@
 
 #include "threads_openmp.h"
 #include <stdlib.h>
-#include <omp.h>
-
 
 #define DEBUG 0
 #define VERBOSE 0
 
 #ifdef HAVE_OMP
+#include <omp.h>
 
 namespace Threads_OpenMP 
 {
-  int threads_openmp_clean()
+  int threads_openmp_clean(threads_request* request)
   {
-    return -1; 
+    if(request == NULL) return 0;
+    threads_openmp_request* req = (threads_openmp_request*) request;
+    omp_destroy_lock(&req->lck);
+    free(req);
+    return 0;
   }
 
   int threads_openmp_init(threads_request** req, int num_threads)

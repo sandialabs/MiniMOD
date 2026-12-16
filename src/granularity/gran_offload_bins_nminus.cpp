@@ -149,7 +149,7 @@ namespace Gran_Offload_Bins_Nminus
 
   int gran_offload_bins_nminus_clean()
   {
-    return -1; 
+    return 0;
   }
 
   int gran_offload_bins_nminus_thread_req()

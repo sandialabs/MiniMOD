@@ -3,7 +3,7 @@
  * Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains 
  * certain rights in this software. */
 
-#include "kernel_sample.h"
+#include "kernel_channel_bench.h"
 #include <string.h>
 #include <sys/stat.h>
 #include <ctime> 
@@ -147,6 +147,8 @@ int kernel_channel_bench_run(void* _kernel_data) {
             printf("BULK_SEND - size: %d time: %.5e Per call: %.5e\n", size, t_total, t_total/iters);
         }
     }
+
+    free(send_buf);
     return 0;
 }
 

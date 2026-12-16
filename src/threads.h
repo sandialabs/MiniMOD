@@ -12,7 +12,7 @@ typedef void threads_request;
 
 typedef struct
 {
-  int (*clean)       ();
+  int (*clean)       (threads_request*);
   int (*init)        (threads_request** request, int num_threads);
   int (*run)         (threads_request*, int (*func)(int thread_num, int num_threads, void* arg_struct), void* args);
   int (*synch)       (threads_request*);
@@ -26,6 +26,8 @@ int threads_run        (threads_request*, int (*func)(int thread_num, int num_th
 int threads_synch      (threads_request*);
 int threads_begin_critical (threads_request*);
 int threads_end_critical   (threads_request*);
+int threads_clean      (threads_request*);
+int threads_unload     ();
 
 #include"threading/threads_openmp.h" 
 #include"threading/threads_pthreads.h"

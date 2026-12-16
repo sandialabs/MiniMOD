@@ -7,10 +7,10 @@
 #define MINIMOD_THREADS_OPENMP
 
 #include <stdio.h>
-#include <omp.h>
 #include "../threads.h"
 
 #ifdef HAVE_OMP
+#include <omp.h>
 
 namespace Threads_OpenMP
 {

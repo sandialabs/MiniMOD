@@ -5,17 +5,22 @@
 
 #include "threads_pthreads.h"
 #include <stdlib.h>
-#include <omp.h>
-
 
 #define DEBUG 0
 #define VERBOSE 0
 
 namespace Threads_Pthreads 
 {
-  int threads_pthreads_clean()
+  int threads_pthreads_clean(threads_request* request)
   {
-    return -1; 
+    if(request == NULL) return 0;
+    threads_pthreads_request* req = (threads_pthreads_request*) request;
+    pthread_barrier_destroy(&req->barrier);
+    pthread_mutex_destroy(&req->mutex);
+    free(req->threads);
+    free(req->thread_arg_bins);
+    free(req);
+    return 0;
   }
 
   int threads_pthreads_init(threads_request** req, int num_threads)

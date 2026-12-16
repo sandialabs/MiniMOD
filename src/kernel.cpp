@@ -10,18 +10,32 @@
 
 kernelfuncs * active_kernel;
 
+static int kernel_is_loaded()
+{
+  return active_kernel != 0;
+}
+
+static int kernel_load_result(int err)
+{
+  if(err)
+  {
+    free(active_kernel);
+    active_kernel = 0;
+  }
+  return err;
+}
 
 int kernel_parse_args_default(void* data,int argc, char** argv)
 {
   printf("Not parsing args today!");
-  
+
   return 0;
 }
 
 int kernel_load(char* name, int id, int job_size)
 {
-  active_kernel = (kernelfuncs*) malloc(sizeof(kernelfuncs));
-  active_kernel->parse_args = &kernel_parse_args_default; 
+  active_kernel = (kernelfuncs*) calloc(1, sizeof(kernelfuncs));
+  active_kernel->parse_args = &kernel_parse_args_default;
   active_kernel->id = id;
   active_kernel->job_size = job_size;
   if(id == 0) 
@@ -29,54 +43,40 @@ int kernel_load(char* name, int id, int job_size)
     printf("KERNEL - Searching for ");
     printf("%s\n",name);
   }
-  if(strcmp(name,"sample") == 0) 
+  if(strcmp(name,"heat_diffusion_2d") == 0)
   {
-    if(id == 0) printf("KERNEL - Loading 'sample'\n");
-    return kernel_sample_load(active_kernel);
-  }
-
-#ifdef HAVE_OMP
-  if(strcmp(name,"sample_thread") == 0)
-  {
-    if(id == 0) printf("KERNEL - Loading 'sample'\n");
-    return kernel_sample_thread_load(active_kernel);
-  }
-#endif
-
-  if(strcmp(name,"sample_threads") == 0)
-  {
-    if(id == 0) printf("KERNEL - Loading 'sample'\n");
-    return kernel_sample_threads_load(active_kernel);
+    if(id == 0) printf("KERNEL - Loading 'heat_diffusion_2d'\n");
+    return kernel_load_result(kernel_heat_diffusion_2d_load(active_kernel));
   }
 
   if(strcmp(name,"cmb") == 0)
   {
     if(id == 0) printf("KERNEL - Loading 'cmb'\n");
-    return kernel_cmb_load(active_kernel);
+    return kernel_load_result(kernel_cmb_load(active_kernel));
   }
 
   if(strcmp(name,"collective_bench") == 0)
   {
     if(id == 0) printf("KERNEL - Loading 'collective_bench'\n");
-    return kernel_collective_bench_load(active_kernel);
+    return kernel_load_result(kernel_collective_bench_load(active_kernel));
   }
 
   if(strcmp(name,"channel_bench") == 0)
   {
     if(id == 0) printf("KERNEL - Loading 'channel_bench'\n");
-    return kernel_channel_bench_load(active_kernel);
+    return kernel_load_result(kernel_channel_bench_load(active_kernel));
   }
 
   if(strcmp(name,"gran_bench") == 0)
   {
     if(id == 0) printf("KERNEL - Loading 'gran_bench'\n");
-    return kernel_gran_bench_load(active_kernel);
+    return kernel_load_result(kernel_gran_bench_load(active_kernel));
   }
 
   if(strcmp(name,"partsend") == 0)
   {
     if(id == 0) printf("KERNEL - Loading 'partsend'\n");
-    return kernel_partsend_load(active_kernel);
+    return kernel_load_result(kernel_partsend_load(active_kernel));
   }
 
 #ifdef HAVE_MINIMD
@@ -84,7 +84,7 @@ int kernel_load(char* name, int id, int job_size)
   {
     using namespace Kernel_MiniMD;
     if(id == 0) printf("KERNEL - Loading 'minimd'\n");
-    return kernel_minimd_load(active_kernel);
+    return kernel_load_result(kernel_minimd_load(active_kernel));
   }
 #endif
 
@@ -93,16 +93,19 @@ int kernel_load(char* name, int id, int job_size)
   {
 
     if(id == 0) printf("KERNEL - Loading 'minife'\n");
-    return kernel_minife_load(active_kernel);
+    return kernel_load_result(kernel_minife_load(active_kernel));
   }
 #endif
 
   if(id == 0) printf("KERNEL - Not found\n");
+  free(active_kernel);
+  active_kernel = 0;
   return -2;
 }
 
 int kernel_parse_args(int argc, char** argv)
 {
+  if(!kernel_is_loaded()) return -2;
   return active_kernel->parse_args(&active_kernel->data, argc, argv);
 }
 
@@ -110,18 +113,20 @@ int kernel_run()
 {
   int err = 0;
 
+  if(!kernel_is_loaded()) return -2;
+
   err = active_kernel->init(&active_kernel->data, active_kernel->id, active_kernel->job_size);
   if(err) return err;
   err = active_kernel->run(active_kernel->data);
   if(err) return err;
   err = active_kernel->clean(active_kernel->data);
 
-
   return err;
 }
 
 int kernel_clean()
 {
+  if(!kernel_is_loaded()) return 0;
   free(active_kernel);
   active_kernel = 0;
   return 0;

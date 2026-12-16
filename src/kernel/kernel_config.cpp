@@ -28,11 +28,11 @@
 #define NINE_POINT 8
 #define TWENTYSEVEN_POINT 26
 
-#define TWO-DIMENSION 2
-#define THREE-DIMENSION 3
+#define TWO_DIMENSION 2
+#define THREE_DIMENSION 3
 
-#define HAS-DIAGONALS 1
-#define NO-DIAGONALS 0
+#define HAS_DIAGONALS 1
+#define NO_DIAGONALS 0
 /*
  * In this configurable kernel, we run an abstracted computation loop, using a variety of stencils.
  *
@@ -192,13 +192,13 @@ void kernel_config_print_matrix(kernel_config_data* kernel_data)
       {
         for(k = 0; k < kernel_data->halo_y; k++) 
         {
-          if(kernel_data->main_array[j][k][1] == 300)
+          if(kernel_data->main_array[j][k][kernel_data->halo_z > 1 ? 1 : 0] == 300)
           {
             printf("   ");
           }
           else
           {
-            printf("%.0f ",kernel_data->main_array[j][k][1]/10);
+            printf("%.0f ",kernel_data->main_array[j][k][kernel_data->halo_z > 1 ? 1 : 0]/10);
           }
         }
         printf("\n");
@@ -238,11 +238,11 @@ void kernel_config_write(kernel_config_data* kernel_data, int iter)
           {
             if(k == (kernel_data->halo_y - 1))
             {
-              fprintf(fp, "%.0f", kernel_data->main_array[j][k]);
+              fprintf(fp, "%.0f", kernel_data->main_array[j][k][kernel_data->halo_z > 1 ? 1 : 0]);
             }
             else
             {
-              fprintf(fp, "%.0f,", kernel_data->main_array[j][k]);
+              fprintf(fp, "%.0f,", kernel_data->main_array[j][k][kernel_data->halo_z > 1 ? 1 : 0]);
             }
           }
           fprintf(fp,"\n");
@@ -481,7 +481,7 @@ int kernel_config_init(void** kernel_data, int id, int job_size)
 
 
   
-  kernel_config_binning_map(kernel_data);
+  kernel_config_binning_map(new_data);
 
   
   
@@ -595,7 +595,7 @@ int kernel_config_func(int thread_num, int num_threads, void* args)
   {
     for (int j = 0; j < kernel_data->halo_y; j++)
     {
-      for (int k = 0; k < kernel_data->halo_y; k++)
+      for (int k = 0; k < kernel_data->halo_z; k++)
       {
         
         clock_nanosleep(CLOCK_REALTIME,0,&req, &rem);
@@ -612,7 +612,7 @@ int kernel_config_func(int thread_num, int num_threads, void* args)
         if(k == kernel_data->halo_z - 1) z = 1;
        
 	
-        if(!x && !y & !z) continue;
+        if(!x && !y && !z) continue;
 
         if(x)
         {
@@ -715,6 +715,7 @@ int kernel_config_run(void* _kernel_data)
 {
   kernel_config_data* kernel_data = (kernel_config_data*)_kernel_data;
   kernel_config_args* args = (kernel_config_args*)malloc(sizeof(kernel_config_args));
+  int err = 0;
   comm_barrier();
 
   if(kernel_data->id == 0) printf("Starting computation\n");
@@ -732,10 +733,14 @@ int kernel_config_run(void* _kernel_data)
     t_start = std::chrono::steady_clock::now();
   #endif
 
-  threads_request* t_req;
+  threads_request* t_req = NULL;
 
-  
-  threads_init(&t_req, kernel_data->threads); 
+  err = threads_init(&t_req, kernel_data->threads);
+  if(err)
+  {
+    free(args);
+    return err;
+  }
 
   
   
@@ -746,9 +751,8 @@ int kernel_config_run(void* _kernel_data)
 
     
     
-    {
-      gran_stencil_start(kernel_data->gran_req);
-    }
+    err = gran_stencil_start(kernel_data->gran_req);
+    if(err) break;
 
     args->kernel_data = kernel_data;
 
@@ -768,7 +772,8 @@ int kernel_config_run(void* _kernel_data)
     }
 
     
-    threads_run(t_req, &kernel_config_func, args);
+    err = threads_run(t_req, &kernel_config_func, args);
+    if(err) break;
 
     
     double*** swap = kernel_data->next_array;
@@ -786,7 +791,8 @@ int kernel_config_run(void* _kernel_data)
 
     
     #if WINDOW == 1
-      gran_stencil_end(kernel_data->gran_req);
+      err = gran_stencil_end(kernel_data->gran_req);
+      if(err) break;
     #endif
 
     
@@ -812,7 +818,8 @@ int kernel_config_run(void* _kernel_data)
 
 
 
-    comm_barrier();
+    err = comm_barrier();
+    if(err) break;
 
     #if TIMING == 1
       
@@ -820,49 +827,87 @@ int kernel_config_run(void* _kernel_data)
       t_comm += (std::chrono::duration_cast<std::chrono::duration<double>>(t_comm_end - t_comm_start));
     #endif
   }
-  if(kernel_data->id == 0) printf("finished computation\n");
+  if(err == 0 && kernel_data->id == 0) printf("finished computation\n");
 
-  
   #if TIMING == 1
-    if(kernel_data->id == 0)
+    if(err == 0)
     {
-      
-      t_end = std::chrono::steady_clock::now();
-      t_total = (std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start));
-    }
+      if(kernel_data->id == 0)
+      {
+        t_end = std::chrono::steady_clock::now();
+        t_total = (std::chrono::duration_cast<std::chrono::duration<double>>(t_end - t_start));
+      }
 
-    double in = t_comm.count();
-    double out = 0;
+      double in = t_comm.count();
+      double out = 0;
 
-    comm_allreduce(&in, &out, 1, COMM_DATATYPE_DOUBLE, COMM_REDUCE_OP_MIN);
+      err = comm_allreduce(&in, &out, 1, COMM_DATATYPE_DOUBLE, COMM_REDUCE_OP_MIN);
 
-    if(kernel_data->id == 0)
-    {
-      
-      printf("HEAT_DIFFUSION per-node-halo_x: %d per-node-halo_x: %d total_time: %.5e secs comm_wait_time: %.5e secs\n", kernel_data->halo_x, kernel_data->halo_y, t_total.count(), out);
-      fflush(stdout);
-      
+      if(err == 0 && kernel_data->id == 0)
+      {
+        printf("HEAT_DIFFUSION per-node-halo_x: %d per-node-halo_x: %d total_time: %.5e secs comm_wait_time: %.5e secs\n", kernel_data->halo_x, kernel_data->halo_y, t_total.count(), out);
+        fflush(stdout);
+      }
     }
   #endif
-  return 0;
+
+  int cleanup_err = threads_clean(t_req);
+  if(cleanup_err && err == 0) err = cleanup_err;
+
+  free(args);
+  return err;
 }
 
 int kernel_config_clean(void* _kernel_data)
 {
-  
- 
   kernel_config_data* kernel_data = (kernel_config_data*)_kernel_data;
-  int i;
-  for(i = 0; i < kernel_data->halo_x; i++)
+
+  gran_stencil_finish(kernel_data->gran_req);
+  gran_stencil_finish(kernel_data->prev_gran_req);
+
+  for(int i = 0; i < kernel_data->stencil; i++)
   {
-    
+    free(kernel_data->neighbor_send[i]);
+  }
+  free(kernel_data->neighbor_send);
+  free(kernel_data->neighbor_recv);
+  free(kernel_data->neighbor_prev_recv);
+  free(kernel_data->neighbor_send_id);
+  free(kernel_data->neighbor_recv_id);
+  free(kernel_data->neighbor_entries);
+
+  for(int x = 0; x < 3; x++)
+  {
+    for(int y = 0; y < 3; y++)
+    {
+      for(int z = 0; z < 3; z++)
+      {
+        free(kernel_data->dir_of[x][y][z]);
+        free(kernel_data->elem_ready_of[x][y][z]);
+      }
+      free(kernel_data->dir_of[x][y]);
+      free(kernel_data->elem_ready_of[x][y]);
+    }
+    free(kernel_data->dir_of[x]);
+    free(kernel_data->elem_ready_of[x]);
+  }
+  free(kernel_data->dir_of);
+  free(kernel_data->elem_ready_of);
+
+  for(int i = 0; i < kernel_data->halo_x; i++)
+  {
+    for(int j = 0; j < kernel_data->halo_y; j++)
+    {
+      free(kernel_data->main_array[i][j]);
+      free(kernel_data->next_array[i][j]);
+    }
     free(kernel_data->main_array[i]);
     free(kernel_data->next_array[i]);
   }
   free(kernel_data->main_array);
   free(kernel_data->next_array);
-  free(kernel_data); 
-  return 0; 
+  free(kernel_data);
+  return 0;
 }
 
 int kernel_config_load(kernelfuncs* funcs)

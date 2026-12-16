@@ -61,6 +61,7 @@ int comm_reduce(void*, void*, int, comm_datatype, comm_reduce_op, int);
 int comm_allreduce(void*, void*, int, comm_datatype, comm_reduce_op);
 int comm_allgather(void*, int, comm_datatype, void*, int, comm_datatype);
 int comm_clean();
+int comm_unload();
 
 #include"communication/comm_mpi_pt2pt.h" 
 #ifdef HAVE_MPI_PART

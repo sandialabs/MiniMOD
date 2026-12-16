@@ -63,7 +63,7 @@ namespace Gran_Offload {
   }
 
   int gran_offload_clean() {
-    return -1; 
+    return 0;
   }
 
   int gran_offload_thread_req() {
