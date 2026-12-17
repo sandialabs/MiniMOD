@@ -70,11 +70,13 @@ file(MAKE_DIRECTORY "${OBJ_DIR}/utility")
 
 set(KERNEL_SOURCES
     ${SRC_DIR}/kernel/kernel_heat_diffusion_2d.cpp
+    ${SRC_DIR}/kernel/kernel_heat_diffusion_3d.cpp
+    ${SRC_DIR}/kernel/kernel_jacobi_residual_2d.cpp
     ${SRC_DIR}/kernel/kernel_collective_bench.cpp
     ${SRC_DIR}/kernel/kernel_channel_bench.cpp
-    ${SRC_DIR}/kernel/kernel_gran_bench.cpp
+    ${SRC_DIR}/kernel/kernel_granularity_bench.cpp
     ${SRC_DIR}/kernel/kernel_cmb.cpp
-    ${SRC_DIR}/kernel/kernel_partsend.cpp
+    ${SRC_DIR}/kernel/kernel_partitioned_send_bench.cpp
 )
 
 set(GRANULARITY_SOURCES

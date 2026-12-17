@@ -3,16 +3,15 @@
  * Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains 
  * certain rights in this software. */
 
-#ifndef _partsend_hpp_
-#define _partsend_hpp_
+#ifndef MINIMOD_KERNEL_GRANULARITY_BENCH
+#define MINIMOD_KERNEL_GRANULARITY_BENCH
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "../kernel.h"
 
-
-
-
-
-  int kernel_partsend_load(kernelfuncs*);
+int kernel_granularity_bench_load(kernelfuncs*);
 
 #endif
-

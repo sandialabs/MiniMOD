@@ -32,10 +32,12 @@ int kernel_clean();
 
 
 #include"kernel/kernel_heat_diffusion_2d.h"
+#include"kernel/kernel_heat_diffusion_3d.h"
+#include"kernel/kernel_jacobi_residual_2d.h"
 #include"kernel/kernel_cmb.h"
 #include"kernel/kernel_collective_bench.h"
 #include"kernel/kernel_channel_bench.h"
-#include"kernel/kernel_gran_bench.h"
-#include"kernel/kernel_partsend.h"
+#include"kernel/kernel_granularity_bench.h"
+#include"kernel/kernel_partitioned_send_bench.h"
 
 #endif

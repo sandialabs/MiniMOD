@@ -49,6 +49,18 @@ int kernel_load(char* name, int id, int job_size)
     return kernel_load_result(kernel_heat_diffusion_2d_load(active_kernel));
   }
 
+  if(strcmp(name,"heat_diffusion_3d") == 0)
+  {
+    if(id == 0) printf("KERNEL - Loading 'heat_diffusion_3d'\n");
+    return kernel_load_result(kernel_heat_diffusion_3d_load(active_kernel));
+  }
+
+  if(strcmp(name,"jacobi_residual_2d") == 0)
+  {
+    if(id == 0) printf("KERNEL - Loading 'jacobi_residual_2d'\n");
+    return kernel_load_result(kernel_jacobi_residual_2d_load(active_kernel));
+  }
+
   if(strcmp(name,"cmb") == 0)
   {
     if(id == 0) printf("KERNEL - Loading 'cmb'\n");
@@ -67,16 +79,16 @@ int kernel_load(char* name, int id, int job_size)
     return kernel_load_result(kernel_channel_bench_load(active_kernel));
   }
 
-  if(strcmp(name,"gran_bench") == 0)
+  if(strcmp(name,"granularity_bench") == 0)
   {
-    if(id == 0) printf("KERNEL - Loading 'gran_bench'\n");
-    return kernel_load_result(kernel_gran_bench_load(active_kernel));
+    if(id == 0) printf("KERNEL - Loading 'granularity_bench'\n");
+    return kernel_load_result(kernel_granularity_bench_load(active_kernel));
   }
 
-  if(strcmp(name,"partsend") == 0)
+  if(strcmp(name,"partitioned_send_bench") == 0)
   {
-    if(id == 0) printf("KERNEL - Loading 'partsend'\n");
-    return kernel_load_result(kernel_partsend_load(active_kernel));
+    if(id == 0) printf("KERNEL - Loading 'partitioned_send_bench'\n");
+    return kernel_load_result(kernel_partitioned_send_bench_load(active_kernel));
   }
 
 #ifdef HAVE_MINIMD

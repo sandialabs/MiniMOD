@@ -3,15 +3,16 @@
  * Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains 
  * certain rights in this software. */
 
-#ifndef MINIMOD_KERNEL_GRAN_BENCH
-#define MINIMOD_KERNEL_GRAN_BENCH
-
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
+#ifndef _partitioned_send_bench_hpp_
+#define _partitioned_send_bench_hpp_
 
 #include "../kernel.h"
 
-int kernel_gran_bench_load(kernelfuncs*);
+
+
+
+
+  int kernel_partitioned_send_bench_load(kernelfuncs*);
 
 #endif
+

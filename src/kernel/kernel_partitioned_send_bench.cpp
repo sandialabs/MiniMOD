@@ -17,14 +17,14 @@
 #include <getopt.h>
 #include <string>
 
-#include "kernel_partsend.h"
+#include "kernel_partitioned_send_bench.h"
 
 
 
-double kernel_partsend_run_trial( int rank, int, char*, char*, int, size_t, double, double );
-int kernel_partsend_worker_func( int thread_num, int num_threads, void* args);
+double kernel_partitioned_send_bench_run_trial( int rank, int, char*, char*, int, size_t, double, double );
+int kernel_partitioned_send_bench_worker_func( int thread_num, int num_threads, void* args);
 
-struct kernel_partsend_options {
+struct kernel_partitioned_send_bench_options {
 	int threadModel;
 	int test;
 	int numIterations;
@@ -37,12 +37,13 @@ struct kernel_partsend_options {
 	double noise;
 }; 
 
-struct kernel_partsend_trial_args {
+struct kernel_partitioned_send_bench_trial_args {
     int rank;
     int numIterations;
     long sleep;
     long sleepPlus;
     gran_request* gran_req;
+    threads_request* thread_req;
 #ifdef MPI_PARALLEL
     char* recvBuf;
     size_t threadPart;
@@ -52,16 +53,15 @@ struct kernel_partsend_trial_args {
 
 typedef struct
 {
-	kernel_partsend_options* args;
-} kernel_partsend_data;
+	kernel_partitioned_send_bench_options* args;
+} kernel_partitioned_send_bench_data;
 
 
-int kernel_partsend_argc_temp;
-char** kernel_partsend_argv_temp;
+kernel_partitioned_send_bench_options* kernel_partitioned_send_bench_args_temp = NULL;
 char** gran_send_bufs;
 char** gran_recv_bufs;
 
-std::string kernel_partsend_thread_model_str(int model)
+std::string kernel_partitioned_send_bench_thread_model_str(int model)
 {
 	switch(model) {
 		case MPI_THREAD_MULTIPLE: return "Multiple";
@@ -72,20 +72,19 @@ std::string kernel_partsend_thread_model_str(int model)
 	}
 }
 
-int kernel_partsend_parse_cli_args( int argc, char* argv[], kernel_partsend_options* args )
+int kernel_partitioned_send_bench_parse_cli_args( int argc, char* argv[], kernel_partitioned_send_bench_options* args )
 {
-        #define OPTIONAL 2
         static struct option long_options[] = {
-                {"i", OPTIONAL, NULL, 0 },
-                {"minT", OPTIONAL, NULL, 1 },
-                {"maxT", OPTIONAL, NULL, 2 },
-                {"minB", OPTIONAL, NULL, 3 },
-                {"maxB", OPTIONAL, NULL, 4 },
-                {"test", OPTIONAL, NULL, 5 },
-                {"numT", OPTIONAL, NULL, 6 },
-                {"tm", OPTIONAL, NULL, 7 },
-                {"ct", OPTIONAL, NULL, 8 },
-                {"n", OPTIONAL, NULL, 9 },
+                {"i", required_argument, NULL, 0 },
+                {"minT", required_argument, NULL, 1 },
+                {"maxT", required_argument, NULL, 2 },
+                {"minB", required_argument, NULL, 3 },
+                {"maxB", required_argument, NULL, 4 },
+                {"test", required_argument, NULL, 5 },
+                {"numT", required_argument, NULL, 6 },
+                {"tm", no_argument, NULL, 7 },
+                {"ct", required_argument, NULL, 8 },
+                {"n", required_argument, NULL, 9 },
                 {0,0,0,0}
         };
 
@@ -131,45 +130,93 @@ int kernel_partsend_parse_cli_args( int argc, char* argv[], kernel_partsend_opti
         return 0;
 }
 
-int kernel_partsend_parse_args(void* _data, int argc, char** argv)
+int kernel_partitioned_send_bench_parse_args(void* _data, int argc, char** argv)
 {
-	kernel_partsend_argc_temp = argc;
+	(void)_data;
 
-	kernel_partsend_argv_temp = (char**)malloc((argc + 1) * sizeof(char*));
+	if(kernel_partitioned_send_bench_args_temp != NULL)
+	{
+		free(kernel_partitioned_send_bench_args_temp);
+		kernel_partitioned_send_bench_args_temp = NULL;
+	}
+
+	kernel_partitioned_send_bench_args_temp = (kernel_partitioned_send_bench_options*) malloc(sizeof(kernel_partitioned_send_bench_options));
+	if(kernel_partitioned_send_bench_args_temp == NULL) return -4;
+
+	kernel_partitioned_send_bench_args_temp->threadModel = MPI_THREAD_MULTIPLE;
+	kernel_partitioned_send_bench_args_temp->test = 21;
+	kernel_partitioned_send_bench_args_temp->numThreads = 0;
+	kernel_partitioned_send_bench_args_temp->numIterations = 20;
+	kernel_partitioned_send_bench_args_temp->minNumThreads = 1;
+	kernel_partitioned_send_bench_args_temp->maxNumThreads = 2;
+	kernel_partitioned_send_bench_args_temp->minBuffSize = 1;
+	kernel_partitioned_send_bench_args_temp->maxBuffSize = 1048576;
+	kernel_partitioned_send_bench_args_temp->compTime = 0.050;
+	kernel_partitioned_send_bench_args_temp->noise = 0.04;
+
+	char** partitioned_send_bench_argv = (char**)malloc(sizeof(char*) * (argc + 1));
+	if(partitioned_send_bench_argv == NULL)
+	{
+		free(kernel_partitioned_send_bench_args_temp);
+		kernel_partitioned_send_bench_args_temp = NULL;
+		return -4;
+	}
+	partitioned_send_bench_argv[0] = (char*)"partitioned_send_bench";
 	for(int i = 0; i < argc; i++)
 	{
-		size_t length = strlen(argv[i])+1;
-		kernel_partsend_argv_temp[i] = (char*)malloc(length);
-		memcpy(kernel_partsend_argv_temp[i], argv[i], length);
+		partitioned_send_bench_argv[i + 1] = argv[i];
 	}
-	kernel_partsend_argv_temp[argc] = NULL;
-	return(0);
+
+	optind = 0;
+	int err = kernel_partitioned_send_bench_parse_cli_args(argc + 1, partitioned_send_bench_argv, kernel_partitioned_send_bench_args_temp);
+	free(partitioned_send_bench_argv);
+	if(err)
+	{
+		free(kernel_partitioned_send_bench_args_temp);
+		kernel_partitioned_send_bench_args_temp = NULL;
+		return err;
+	}
+
+	if(kernel_partitioned_send_bench_args_temp->numThreads != 0)
+	{
+		kernel_partitioned_send_bench_args_temp->minNumThreads = kernel_partitioned_send_bench_args_temp->numThreads;
+		kernel_partitioned_send_bench_args_temp->maxNumThreads = kernel_partitioned_send_bench_args_temp->numThreads;
+	}
+
+	return 0;
 }
 
-int kernel_partsend_init(void** kernel_data, int id, int job_size)
+int kernel_partitioned_send_bench_init(void** kernel_data, int id, int job_size)
 {
-        int rc;
+        (void)id;
+        (void)job_size;
 
-	kernel_partsend_data* data = (kernel_partsend_data*) malloc(sizeof(kernel_partsend_data));
-	kernel_partsend_options* args = (kernel_partsend_options*) malloc(sizeof(kernel_partsend_options));
+	kernel_partitioned_send_bench_data* data = (kernel_partitioned_send_bench_data*) malloc(sizeof(kernel_partitioned_send_bench_data));
+	if(data == NULL) return -4;
+
+	kernel_partitioned_send_bench_options* args = (kernel_partitioned_send_bench_options*) malloc(sizeof(kernel_partitioned_send_bench_options));
+	if(args == NULL)
+	{
+		free(data);
+		return -4;
+	}
 	args->threadModel = MPI_THREAD_MULTIPLE;
 	args->test = 21;
 	args->numThreads = 0;
 	args->numIterations = 20;
 	args->minNumThreads = 1;
 	args->maxNumThreads = 2;
-
 	args->minBuffSize = 1;
-
 	args->maxBuffSize = 1048576;
 	args->compTime = 0.050;
-
 	args->noise = 0.04;
 
-	
-	
-	
-	
+	if(kernel_partitioned_send_bench_args_temp != NULL)
+	{
+		*args = *kernel_partitioned_send_bench_args_temp;
+		free(kernel_partitioned_send_bench_args_temp);
+		kernel_partitioned_send_bench_args_temp = NULL;
+	}
 
 	if ( args->numThreads != 0 ) {
 		args->minNumThreads = args->maxNumThreads = args->numThreads;
@@ -180,14 +227,14 @@ int kernel_partsend_init(void** kernel_data, int id, int job_size)
 	return 0;
 }
 
-int kernel_partsend_run(void* _kernel_data)
+int kernel_partitioned_send_bench_run(void* _kernel_data)
 {
     int provided;
     int rank, size;
     int rc;
 
-    kernel_partsend_data* data = (kernel_partsend_data*) _kernel_data;
-    kernel_partsend_options* args = data->args;
+    kernel_partitioned_send_bench_data* data = (kernel_partitioned_send_bench_data*) _kernel_data;
+    kernel_partitioned_send_bench_options* args = data->args;
 
 
 
@@ -228,7 +275,7 @@ int kernel_partsend_run(void* _kernel_data)
 			double start = MPI_Wtime();
 
 			comm_barrier();
-                        duration = kernel_partsend_run_trial( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
+                        duration = kernel_partitioned_send_bench_run_trial( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
 			double stop = MPI_Wtime();
 			if ( 0 == rank ) {
 				double bandwidth = bufSize * args->numIterations / duration; 
@@ -248,7 +295,7 @@ int kernel_partsend_run(void* _kernel_data)
 		double start = MPI_Wtime();
 
 		comm_barrier();
-                duration = kernel_partsend_run_trial( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
+                duration = kernel_partitioned_send_bench_run_trial( rank, args->numIterations, sendBuf, recvBuf, numThreads, threadPart, args->compTime, args->noise );
 		double stop = MPI_Wtime();
 		if ( 0 == rank ) {
 			double bandwidth = bufSize * args->numIterations / duration; 
@@ -269,21 +316,34 @@ int kernel_partsend_run(void* _kernel_data)
     return 0;
 }
 
-int kernel_partsend_clean(void* _kernel_data)
+int kernel_partitioned_send_bench_clean(void* _kernel_data)
 {
-  return 0; 
-}
+  kernel_partitioned_send_bench_data* data = (kernel_partitioned_send_bench_data*) _kernel_data;
+  if(data != NULL)
+  {
+    free(data->args);
+    free(data);
+  }
 
-int kernel_partsend_load(kernelfuncs* funcs)
-{
-  funcs->parse_args = &kernel_partsend_parse_args;
-  funcs->init       = &kernel_partsend_init;
-  funcs->run        = &kernel_partsend_run;
-  funcs->clean      = &kernel_partsend_clean;
+  if(kernel_partitioned_send_bench_args_temp != NULL)
+  {
+    free(kernel_partitioned_send_bench_args_temp);
+    kernel_partitioned_send_bench_args_temp = NULL;
+  }
+
   return 0;
 }
 
-double kernel_partsend_run_trial( int rank, int numIterations, char* sendBuf, char* recvBuf, int numThreads, size_t threadPart, double compTime, double noise )
+int kernel_partitioned_send_bench_load(kernelfuncs* funcs)
+{
+  funcs->parse_args = &kernel_partitioned_send_bench_parse_args;
+  funcs->init       = &kernel_partitioned_send_bench_init;
+  funcs->run        = &kernel_partitioned_send_bench_run;
+  funcs->clean      = &kernel_partitioned_send_bench_clean;
+  return 0;
+}
+
+double kernel_partitioned_send_bench_run_trial( int rank, int numIterations, char* sendBuf, char* recvBuf, int numThreads, size_t threadPart, double compTime, double noise )
 {
 #ifdef MPI_PARALLEL
     MPIX_Request myReq;  
@@ -391,18 +451,19 @@ double kernel_partsend_run_trial( int rank, int numIterations, char* sendBuf, ch
     long sleepPlus = (compTime + ( compTime * noise)) * 1000000000 ;
 
     
-    kernel_partsend_trial_args* args = (kernel_partsend_trial_args*) malloc(sizeof(kernel_partsend_trial_args));
+    kernel_partitioned_send_bench_trial_args* args = (kernel_partitioned_send_bench_trial_args*) malloc(sizeof(kernel_partitioned_send_bench_trial_args));
     args->rank = rank;
     args->numIterations = numIterations;
     args->sleep = sleep;
     args->sleepPlus = sleepPlus;
     args->gran_req = gran_req;
+    args->thread_req = t_req;
 #ifdef MPI_PARALLEL
     args->recvBuf = recvBuf;
     args->threadPart = threadPart;
     args->myReq = myReq;
 #endif
-    threads_run(t_req, &kernel_partsend_worker_func, args);
+    threads_run(t_req, &kernel_partitioned_send_bench_worker_func, args);
 
 #ifdef SINGLE_THREADED
 
@@ -505,14 +566,15 @@ double kernel_partsend_run_trial( int rank, int numIterations, char* sendBuf, ch
     return duration;
 }
 
-int kernel_partsend_worker_func( int thread_num, int num_threads, void* args)
+int kernel_partitioned_send_bench_worker_func( int thread_num, int num_threads, void* args)
 {
-    kernel_partsend_trial_args* trial_args = (kernel_partsend_trial_args*) args;
+    kernel_partitioned_send_bench_trial_args* trial_args = (kernel_partitioned_send_bench_trial_args*) args;
     int rank = trial_args->rank;
     int numIterations = trial_args->numIterations;
     long sleep = trial_args->sleep;
     long sleepPlus = trial_args->sleepPlus;
     gran_request* gran_req = trial_args->gran_req;
+    threads_request* thread_req = trial_args->thread_req;
 #ifdef MPI_PARALLEL
     char* recvBuf = trial_args->recvBuf;
     size_t threadPart = trial_args->threadPart;
@@ -554,7 +616,7 @@ int kernel_partsend_worker_func( int thread_num, int num_threads, void* args)
         }
 
 
-        threads_synch(NULL);
+        threads_synch(thread_req);
 
         if ( 0 == rank ) 
         {
@@ -572,7 +634,7 @@ int kernel_partsend_worker_func( int thread_num, int num_threads, void* args)
         }
 
 
-        threads_synch(NULL);
+        threads_synch(thread_req);
 
 #ifdef MPI_PARALLEL
 
@@ -589,7 +651,7 @@ int kernel_partsend_worker_func( int thread_num, int num_threads, void* args)
 
 #ifdef VERIFY
 
-        threads_synch(NULL);
+        threads_synch(thread_req);
 
         if( 1 == rank )
         {

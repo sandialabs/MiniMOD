@@ -1,23 +1,23 @@
-/* MiniMOD  1.0 - A modular communication benchmark 
- * Copyright (2025) National Technology  Engineering Solutions of Sandia, LLC (NTESS). 
- * Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains 
+/* MiniMOD  1.0 - A modular communication benchmark
+ * Copyright (2025) National Technology  Engineering Solutions of Sandia, LLC (NTESS).
+ * Under the terms of Contract DE-NA0003525 with NTESS, the U.S. Government retains
  * certain rights in this software. */
 
-#include "kernel_gran_bench.h"
+#include "kernel_granularity_bench.h"
 #include <string.h>
 #include <sys/stat.h>
-#include <ctime> 
+#include <ctime>
 
 
-#define DEBUG 0 
+#define DEBUG 0
 #define WRITE 1
 #define TIMING 1
 #define WINDOW 1
 #define STENCIL 0
 
 /*
- * Please note the naming convetion of <module_type>_<module_name>_<function_name>: when building a new module 
- * please follow this naming convetion to avoid conflicts. 
+ * Please note the naming convetion of <module_type>_<module_name>_<function_name>: when building a new module
+ * please follow this naming convetion to avoid conflicts.
  */
 
 #ifdef TIME_CALLS
@@ -30,7 +30,7 @@ static inline uint64_t timespec_diff(struct timespec *start, struct timespec *st
     struct timespec result;
     if ((stop->tv_nsec - start->tv_nsec) < 0) {
         result.tv_sec = stop->tv_sec - start->tv_sec - 1;
-        result.tv_nsec = (stop->tv_nsec - start->tv_nsec) + NSEC_PER_SEC; 
+        result.tv_nsec = (stop->tv_nsec - start->tv_nsec) + NSEC_PER_SEC;
     } else {
         result.tv_sec = stop->tv_sec - start->tv_sec;
         result.tv_nsec = stop->tv_nsec - start->tv_nsec;
@@ -39,55 +39,191 @@ static inline uint64_t timespec_diff(struct timespec *start, struct timespec *st
 }
 #endif
 
+static int kernel_granularity_bench_iters = 5000;
+static int kernel_granularity_bench_verify = 0;
+static int kernel_granularity_bench_min_exp = 11;
+static int kernel_granularity_bench_max_exp = 21;
+static int kernel_granularity_bench_min_chunks = 1;
+static int kernel_granularity_bench_max_chunks = 512;
+
 typedef struct
 {
-} kernel_gran_bench_data;
+  int iters;
+  int verify;
+  int min_exp;
+  int max_exp;
+  int min_chunks;
+  int max_chunks;
+} kernel_granularity_bench_data;
 
-int kernel_gran_bench_init(void** kernel_data, int id, int job_size)
+static void kernel_granularity_bench_reset_defaults()
 {
-  return 0; 
+  kernel_granularity_bench_iters = 5000;
+  kernel_granularity_bench_verify = 0;
+  kernel_granularity_bench_min_exp = 11;
+  kernel_granularity_bench_max_exp = 21;
+  kernel_granularity_bench_min_chunks = 1;
+  kernel_granularity_bench_max_chunks = 512;
 }
 
-int kernel_gran_bench_run(void* _kernel_data)
+static void kernel_granularity_bench_print_usage()
 {
-  printf("Executing: kernel_gran_bench\n");
+  printf("granularity_bench options:\n");
+  printf("  --iters <n>       Number of iterations per size/chunk combination (default: 5000)\n");
+  printf("  --min-exp <n>     Minimum exponent for tested buffer sizes in longs (default: 11)\n");
+  printf("  --max-exp <n>     Maximum exponent for tested buffer sizes in longs (default: 21)\n");
+  printf("  --min-chunks <n>  Minimum chunk count to test (default: 1)\n");
+  printf("  --max-chunks <n>  Maximum chunk count to test (default: 512)\n");
+  printf("  --verify          Enable correctness checking\n");
+}
+
+int kernel_granularity_bench_parse_args(void* _data, int argc, char** argv)
+{
+  (void)_data;
+  kernel_granularity_bench_reset_defaults();
+
+  for(int i = 0; i < argc; i++)
+  {
+    if(strcmp(argv[i], "--iters") == 0)
+    {
+      if(i + 1 >= argc)
+      {
+        printf("Error: --iters requires a value\n");
+        return -1;
+      }
+      kernel_granularity_bench_iters = atoi(argv[++i]);
+    }
+    else if(strcmp(argv[i], "--min-exp") == 0)
+    {
+      if(i + 1 >= argc)
+      {
+        printf("Error: --min-exp requires a value\n");
+        return -1;
+      }
+      kernel_granularity_bench_min_exp = atoi(argv[++i]);
+    }
+    else if(strcmp(argv[i], "--max-exp") == 0)
+    {
+      if(i + 1 >= argc)
+      {
+        printf("Error: --max-exp requires a value\n");
+        return -1;
+      }
+      kernel_granularity_bench_max_exp = atoi(argv[++i]);
+    }
+    else if(strcmp(argv[i], "--min-chunks") == 0)
+    {
+      if(i + 1 >= argc)
+      {
+        printf("Error: --min-chunks requires a value\n");
+        return -1;
+      }
+      kernel_granularity_bench_min_chunks = atoi(argv[++i]);
+    }
+    else if(strcmp(argv[i], "--max-chunks") == 0)
+    {
+      if(i + 1 >= argc)
+      {
+        printf("Error: --max-chunks requires a value\n");
+        return -1;
+      }
+      kernel_granularity_bench_max_chunks = atoi(argv[++i]);
+    }
+    else if(strcmp(argv[i], "--verify") == 0)
+    {
+      kernel_granularity_bench_verify = 1;
+    }
+    else if(strcmp(argv[i], "--help") == 0)
+    {
+      kernel_granularity_bench_print_usage();
+      return -1;
+    }
+    else
+    {
+      printf("Error: unknown granularity_bench option '%s'\n", argv[i]);
+      kernel_granularity_bench_print_usage();
+      return -1;
+    }
+  }
+
+  if(kernel_granularity_bench_iters <= 0)
+  {
+    printf("Error: --iters must be positive\n");
+    return -1;
+  }
+  if(kernel_granularity_bench_min_exp < 0)
+  {
+    printf("Error: --min-exp must be non-negative\n");
+    return -1;
+  }
+  if(kernel_granularity_bench_max_exp < kernel_granularity_bench_min_exp)
+  {
+    printf("Error: --max-exp must be greater than or equal to --min-exp\n");
+    return -1;
+  }
+  if(kernel_granularity_bench_min_chunks <= 0)
+  {
+    printf("Error: --min-chunks must be positive\n");
+    return -1;
+  }
+  if(kernel_granularity_bench_max_chunks < kernel_granularity_bench_min_chunks)
+  {
+    printf("Error: --max-chunks must be greater than or equal to --min-chunks\n");
+    return -1;
+  }
+
+  return 0;
+}
+
+int kernel_granularity_bench_init(void** kernel_data, int id, int job_size)
+{
+  (void)id;
+  (void)job_size;
+
+  kernel_granularity_bench_data* data = (kernel_granularity_bench_data*) malloc(sizeof(kernel_granularity_bench_data));
+  if(data == NULL) return -4;
+
+  data->iters = kernel_granularity_bench_iters;
+  data->verify = kernel_granularity_bench_verify;
+  data->min_exp = kernel_granularity_bench_min_exp;
+  data->max_exp = kernel_granularity_bench_max_exp;
+  data->min_chunks = kernel_granularity_bench_min_chunks;
+  data->max_chunks = kernel_granularity_bench_max_chunks;
+
+  *kernel_data = data;
+  return 0;
+}
+
+int kernel_granularity_bench_run(void* _kernel_data)
+{
+  kernel_granularity_bench_data* kernel_data = (kernel_granularity_bench_data*) _kernel_data;
+
+  printf("Executing: kernel_granularity_bench\n");
   fflush(stdout);
-  
-  
-  int iters  = 5000;
-  int verify = 0;
+
+  int iters  = kernel_data->iters;
+  int verify = kernel_data->verify;
   int err;
 
-  
-  
-  
-  
-  
-  
-  
-
-  
-  int min_exp = 11;
-  int max_exp = 21; 
+  int min_exp = kernel_data->min_exp;
+  int max_exp = kernel_data->max_exp;
   int long_size = sizeof(long);
-  int min_buf_size = long_size*pow(2,min_exp); 
+  int min_buf_size = long_size*pow(2,min_exp);
   int max_buf_size = long_size*pow(2,max_exp);
   int cur_buf_size;
-   
-  
-  
-  int min_chunks = 1;
-  int max_chunks = 512;
+
+  int min_chunks = kernel_data->min_chunks;
+  int max_chunks = kernel_data->max_chunks;
   int num_chunks;
   int chunk_size;
   #ifdef TIME_CALLS
-    iters++; 
+    iters++;
   #endif
 
-  long* recv_buf = 0; 
+  long* recv_buf = 0;
   long* send_buf = (long*) malloc(max_buf_size);
   long* dummy_buf = 0;
-  
+
   long** dummy_buf_ptr = &dummy_buf;
   long** recv_buf_ptr = &recv_buf;
   long** send_buf_ptr = &send_buf;
@@ -102,46 +238,46 @@ int kernel_gran_bench_run(void* _kernel_data)
   int recv_id = (me + 1) % world;
 
   int dead_id = -1;
-  
+
   #ifdef TIME_CALLS
     timespec t_starts_start, t_starts_end;
     timespec t_startr_start, t_startr_end;
     timespec t_ends_start, t_ends_end;
     timespec t_endr_start, t_endr_end;
-    timespec t_readys_start, t_readys_end; 
+    timespec t_readys_start, t_readys_end;
 
     uint64_t *call_starts_times = (uint64_t *)malloc(iters * sizeof(uint64_t));
     if (call_starts_times == NULL) {
       printf("%s:%d: Unable to allocate call_starts_times array\n",__FILE__,__LINE__);
       exit(-1);
-    } 
+    }
     uint64_t *call_startr_times = (uint64_t *)malloc(iters * sizeof(uint64_t));
     if (call_startr_times == NULL) {
       printf("%s:%d: Unable to allocate call_startr_times array\n",__FILE__,__LINE__);
       exit(-1);
-    } 
+    }
     uint64_t *call_ends_times = (uint64_t *)malloc(iters * sizeof(uint64_t));
     if (call_ends_times == NULL) {
       printf("%s:%d: Unable to allocate call_ends_times array\n",__FILE__,__LINE__);
       exit(-1);
-    } 
+    }
     uint64_t *call_endr_times = (uint64_t *)malloc(iters * sizeof(uint64_t));
     if (call_endr_times == NULL) {
       printf("%s:%d: Unable to allocate call_endr_times array\n",__FILE__,__LINE__);
       exit(-1);
-    } 
+    }
     uint64_t **call_readys_times = (uint64_t **)malloc(iters * sizeof(uint64_t *));
     if (call_readys_times == NULL) {
       printf("%s:%d: Unable to allocate call_readys_times array\n",__FILE__,__LINE__);
       exit(-1);
-    } 
+    }
   #endif
 
   #ifdef DO_WORK
     #define I (512)
     #define J (512)
     #define K (512)
-    #define NUM_MM (100) 
+    #define NUM_MM (100)
 
     double A[I][J];
     double B[J][K];
@@ -149,7 +285,7 @@ int kernel_gran_bench_run(void* _kernel_data)
 
     printf("Initializing work arrays ...\n");
     fflush(stdout);
-  
+
     for (int i = 0; i < I; ++i) {
       for (int j = 0; j < J; ++j) {
         A[i][j] = (float)rand()/(float)(RAND_MAX/10);
@@ -178,7 +314,7 @@ int kernel_gran_bench_run(void* _kernel_data)
     printf("Iterations        : %d\n", iters);
     printf("Verification      : ");
     if(verify)
-    { 
+    {
       printf("True\n");
     } else { printf("False\n");}
     printf("Min buf size      : %d bytes\n", min_buf_size);
@@ -202,13 +338,13 @@ int kernel_gran_bench_run(void* _kernel_data)
   double t_total;
 
   printf("\n");
-  fflush(stdout); 
+  fflush(stdout);
 
 
   for(cur_buf_size = min_buf_size; cur_buf_size <= max_buf_size; cur_buf_size*=2)
   {
     #ifdef TIME_CALLS
-      
+
       int chunk_multiplier = 1;
       for (num_chunks = min_chunks; num_chunks <= max_chunks && num_chunks <= (cur_buf_size/long_size); num_chunks = chunk_multiplier * chunk_multiplier * 2, chunk_multiplier *=2)
     #else
@@ -222,8 +358,6 @@ int kernel_gran_bench_run(void* _kernel_data)
 
       if(me == 0)
       {
-        
-        
         err = gran_stencil_init(&gran_req, (void***) &dummy_buf_ptr, (void**)send_buf_ptr, &dead_id, &send_id, &num_chunks, &chunk_size, 1);
         if (err != 0) {
           printf("%s:%d: ERROR: gran_stencil_init returned error %d\n", __FILE__,__LINE__,err);
@@ -237,8 +371,6 @@ int kernel_gran_bench_run(void* _kernel_data)
       }
       else
       {
-        
-        
         err = gran_stencil_init(&gran_req, (void***) &recv_buf_ptr, (void**)send_buf_ptr, &recv_id, &dead_id, &num_chunks, &chunk_size, 1);
         if (err != 0) {
           printf("%s:%d: ERROR: gran_stencil_init returned error %d\n", __FILE__,__LINE__,err);
@@ -266,9 +398,9 @@ int kernel_gran_bench_run(void* _kernel_data)
             printf("%s:%d: Unable to allocate call_readys_times[i] array for i = %d\n",__FILE__,__LINE__,i);
             exit(-1);
           }
-        } 
+        }
       #endif
-          
+
       for(int iter = 0; iter < iters; iter++)
       {
         if(verify)
@@ -309,7 +441,7 @@ int kernel_gran_bench_run(void* _kernel_data)
               call_readys_times[iter][k] = timespec_diff(&t_readys_start, &t_readys_end);
             #endif
           }
-        }  
+        }
         #ifdef TIME_CALLS
           clock_gettime(CLOCK_MONOTONIC, &t_ends_start);
         #endif
@@ -351,7 +483,7 @@ int kernel_gran_bench_run(void* _kernel_data)
             }
           }
         }
-      } 
+      }
       t_end = std::clock();
 
       #ifdef TIME_CALLS
@@ -374,7 +506,7 @@ int kernel_gran_bench_run(void* _kernel_data)
         }
       #endif
 
-      gran_stencil_finish(gran_req); 
+      gran_stencil_finish(gran_req);
       gran_stencil_finish(gran_req2);
 
       if(me == 0)
@@ -383,35 +515,38 @@ int kernel_gran_bench_run(void* _kernel_data)
         #ifdef TIME_CALLS
           {}
         #else
-        
+
           printf("iterations: %d, buf_size: %d B num_chunks: %d bytes_per_chunk: %d total_time_msecs: %.6f msecs_per_iteration: %.6f bytes_per_second: %.5f MiB_per_second: %.5f\n", iters, cur_buf_size, num_chunks, chunk_size, t_total*1000, (t_total*1000)/iters, (cur_buf_size*(double)iters)/t_total, ((cur_buf_size*(double)iters)/t_total)/1048576);
-        #endif      
+        #endif
         fflush(stdout);
       }
-    } 
-  } 
+    }
+  }
 
   #ifdef TIME_CALLS
     free(call_starts_times);
     free(call_startr_times);
     free(call_ends_times);
     free(call_endr_times);
-    free(call_readys_times); 
+    free(call_readys_times);
   #endif
 
+  free(send_buf);
+
   return 0;
 }
 
-int kernel_gran_bench_clean(void* _kernel_data)
+int kernel_granularity_bench_clean(void* _kernel_data)
 {
-  return 0; 
-}
-
-int kernel_gran_bench_load(kernelfuncs* funcs)
-{
-  funcs->init  = &kernel_gran_bench_init;
-  funcs->run   = &kernel_gran_bench_run;
-  funcs->clean = &kernel_gran_bench_clean;
+  free(_kernel_data);
   return 0;
 }
 
+int kernel_granularity_bench_load(kernelfuncs* funcs)
+{
+  funcs->init  = &kernel_granularity_bench_init;
+  funcs->parse_args = &kernel_granularity_bench_parse_args;
+  funcs->run   = &kernel_granularity_bench_run;
+  funcs->clean = &kernel_granularity_bench_clean;
+  return 0;
+}

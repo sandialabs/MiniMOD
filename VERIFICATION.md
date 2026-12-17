@@ -14,6 +14,12 @@ This document is for:
 
 This document is not a substitute for a future automated test matrix.
 
+For a topic-oriented documentation entry point, see [docs/index.md](docs/index.md),
+especially [docs/build-and-running.md](docs/build-and-running.md),
+[docs/testing/index.md](docs/testing/index.md),
+[docs/testing/coverage-map.md](docs/testing/coverage-map.md), and
+[docs/support-matrix.md](docs/support-matrix.md).
+
 ## Build verification performed
 
 The following commands were run successfully:
@@ -77,8 +83,9 @@ Interpretation:
 ### Active build/registration path
 
 Confirmed from current source and build configuration:
-- kernels: `heat_diffusion_2d`, `cmb`, `collective_bench`, `channel_bench`,
-  `gran_bench`, `partsend`
+- kernels: `heat_diffusion_2d`, `heat_diffusion_3d`, `jacobi_residual_2d`,
+  `cmb`, `collective_bench`, `channel_bench`, `granularity_bench`,
+  `partitioned_send_bench`
 - communication backends: `mpi_pt2pt`, `mpi_pers`, `mpi_rma`
 - conditional communication backends: `mpi_part`, `openshmem`, `crayshmem`
 - granularity modules: `bulk`, `fine`, `bins`, `bins_nminus`, `offload`,
@@ -281,6 +288,51 @@ Outcome:
 - completed successfully
 - exercised barrier, broadcast, and allreduce paths in the one-rank case
 
+#### Minimal `partitioned_send_bench` smoke tests over active MPI backends
+
+After fixing `partitioned_send_bench` so that its CLI arguments are actually applied during
+kernel initialization and its worker synchronization uses the live
+`threads_request*`, the following minimal two-rank commands were run:
+
+```sh
+mpirun -n 2 ./build/minimod partitioned_send_bench mpi_pt2pt bulk pthreads --i 1 --numT 1 --minB 64 --maxB 64 --ct 0 --n 0
+mpirun -n 2 ./build/minimod partitioned_send_bench mpi_pers bulk pthreads --i 1 --numT 1 --minB 64 --maxB 64 --ct 0 --n 0
+mpirun -n 2 ./build/minimod partitioned_send_bench mpi_rma bulk pthreads --i 1 --numT 1 --minB 64 --maxB 64 --ct 0 --n 0
+```
+
+Outcome:
+- all three completed successfully
+- the printed runtime settings confirmed that the CLI-controlled short shape was
+  actually applied: `iterations=1`, `minThreads=1`, `maxThreads=1`,
+  `minBuf=64`, `maxBuf=64`, `compTime=0`, and `noise=0`
+- `partitioned_send_bench` still performs an additional built-in 56-thread trial in its current
+  run loop, so it remains more benchmark-shaped than the short default
+  regression subset
+- the `mpi_rma` run emitted the same Open MPI OSC/UCX warnings already seen on
+  other `mpi_rma` commands in this environment, but still completed successfully
+
+#### Targeted `granularity_bench` smoke tests over active MPI backends
+
+After adding a real `parse_args(...)` hook and CLI-controlled kernel-owned
+configuration to `granularity_bench`, the following targeted two-rank commands
+were run:
+
+```sh
+mpirun -n 2 ./build/minimod granularity_bench mpi_pt2pt bulk pthreads --iters 2 --min-exp 0 --max-exp 2 --min-chunks 1 --max-chunks 4 --verify
+mpirun -n 2 ./build/minimod granularity_bench mpi_pers bulk pthreads --iters 2 --min-exp 0 --max-exp 2 --min-chunks 1 --max-chunks 4 --verify
+mpirun -n 2 ./build/minimod granularity_bench mpi_rma bulk pthreads --iters 2 --min-exp 0 --max-exp 2 --min-chunks 1 --max-chunks 4 --verify
+```
+
+Outcome:
+- all three completed successfully
+- confirmed that the new short-run CLI controls are applied end-to-end
+- removed the old fallback parser behavior for this kernel (`Not parsing args today!`)
+- exercised the same practical verified `granularity_bench` shape across all
+  three active MPI communication backends: `mpi_pt2pt`, `mpi_pers`, and `mpi_rma`
+- the `mpi_rma` run emitted the same Open MPI OSC/UCX warnings already seen on
+  other successful `mpi_rma` commands in this environment, but still completed
+  successfully
+
 #### Additional collective benchmark smoke tests over non-default MPI backends
 
 ```sh
@@ -311,6 +363,50 @@ Outcome:
 - together with the earlier short `mpi_pt2pt` run, the full declared collective
   wrapper surface now has direct runtime coverage on all three currently active
   MPI communication backends: `mpi_pt2pt`, `mpi_pers`, and `mpi_rma`
+
+#### `jacobi_residual_2d` smoke test
+
+After adding the new `jacobi_residual_2d` kernel to the active build and loader
+path, the following targeted two-rank command was run:
+
+```sh
+mpirun -n 2 ./build/minimod jacobi_residual_2d mpi_pt2pt bins pthreads -x 8 -y 8 -t 2 -p 2 -i 2
+```
+
+Outcome:
+- completed successfully
+- exercised the same 2D halo/granularity/threading shape as the canonical
+  `heat_diffusion_2d` kernel, but added a per-iteration global `allreduce`
+  through the residual calculation path
+- printed a final residual summary (`final_residual_l2`) along with total and
+  synchronization/communication timing
+
+#### `heat_diffusion_3d` smoke test
+
+After adding the new `heat_diffusion_3d` kernel to the active build and loader
+path, the following targeted two-rank command was run successfully:
+
+```sh
+mpirun -n 2 ./build/minimod heat_diffusion_3d mpi_pt2pt bulk pthreads -x 4 -y 4 -z 4 -t 2 -p 4 -i 2
+```
+
+Outcome:
+- completed successfully after a follow-up cleanup fix in the new kernel
+- exercised a 6-face halo exchange over a 3D stencil decomposition
+- printed total and synchronization/communication timing for the short 3D run
+
+Verified intermediate finding during bring-up:
+
+```sh
+mpirun -n 2 ./build/minimod heat_diffusion_3d mpi_pt2pt bulk pthreads -x 4 -y 4 -z 4 -t 2 -p 4 -i 2
+```
+
+- the first attempt reached the computation/timing output but aborted during
+  teardown with `free(): double free detected in tcache 2`
+- the issue was in kernel-local cleanup ownership: the granularity request owns
+  receive buffers, so the kernel must not free them separately
+- after removing those extra frees and rebuilding, the same command completed
+  successfully
 
 ## Scripted verification targets
 
@@ -372,23 +468,26 @@ The extended verification script was also exercised:
 
 Outcome in this environment:
 - it reran the short verification subset successfully first
-- it then entered the heavier `collective_bench mpi_pers bulk pthreads` check
-- that heavier phase did not complete within the 600-second command timeout in
-  this environment and was stopped after confirming that it is not suitable as a
-  default short regression check
+- it then ran targeted backend-spanning checks for:
+  - `collective_bench` on `mpi_pers`
+  - `collective_bench` on `mpi_rma`
+  - `granularity_bench` on `mpi_pers`
+  - `granularity_bench` on `mpi_rma`
+  - `channel_bench` on `mpi_pers`
+  - `channel_bench` on `mpi_rma`
+- the full script completed successfully within the command timeout
+- the `mpi_rma` forms again emitted the same Open MPI OSC/UCX warnings already
+  seen on other successful `mpi_rma` commands in this environment
 
 Interpretation:
-- `verify-extended.sh` should be treated as a broader validation path, not as a
-  fast smoke-test target
-- `collective_bench` remains useful coverage, but not part of the practical
-  short default lane
+- `verify-extended.sh` is now a broader active-backend validation lane rather
+  than a placeholder for one heavyweight benchmark-shaped check
+- `verify-short.sh` remains the practical fast regression barrier
 
 What the short target does **not** replace:
-- broader backend coverage across `mpi_rma`
-- collective coverage from `collective_bench`
+- the broader backend coverage now carried by `verify-extended.sh`
 - per-granularity coverage across all active loader-path granularity names
 - targeted seam checks such as native-vs-fallback range-send behavior
-- heavier benchmark-style validation such as `channel_bench`
 - historical evidence recorded under the older `sample*` and `bins_tmp` names
 
 Interpretation:
@@ -400,7 +499,7 @@ Interpretation:
 
 ### Failed or non-ideal smoke-test attempts
 
-#### Channel benchmark
+#### Historical default `channel_bench` smoke-test attempt
 
 ```sh
 mpirun -n 2 ./build/minimod channel_bench mpi_pt2pt bulk pthreads
@@ -411,10 +510,32 @@ Outcome:
 - progressed deep into the fine-grained size sweep before timeout
 
 Interpretation:
-- `channel_bench` currently has a heavier built-in workload than is convenient
-  for a quick smoke test
-- it remains a benchmark kernel, but it is not yet a good candidate for a short
-  default verification command
+- the original default `channel_bench` sweep was too heavy for practical smoke-
+  test use in this environment
+- this motivated adding explicit short-run CLI controls rather than leaving the
+  kernel effectively unverifiable in routine testing
+
+#### Targeted `channel_bench` smoke tests over active MPI backends
+
+After adding a real `parse_args(...)` hook and CLI-controlled kernel-owned
+configuration to `channel_bench`, the following targeted two-rank commands were
+run:
+
+```sh
+mpirun -n 2 ./build/minimod channel_bench mpi_pt2pt bulk pthreads --iters 1 --min-exp 0 --max-exp 2 --verify
+mpirun -n 2 ./build/minimod channel_bench mpi_pers bulk pthreads --iters 1 --min-exp 0 --max-exp 2 --verify
+mpirun -n 2 ./build/minimod channel_bench mpi_rma bulk pthreads --iters 1 --min-exp 0 --max-exp 2 --verify
+```
+
+Outcome:
+- all three completed successfully
+- confirmed that the new short-run CLI controls are applied end-to-end
+- exercised both fine-grained and bulk channel paths in a practical verification
+  shape across all three active MPI communication backends: `mpi_pt2pt`,
+  `mpi_pers`, and `mpi_rma`
+- the `mpi_rma` run emitted the same Open MPI OSC/UCX warnings already seen on
+  other successful `mpi_rma` commands in this environment, but still completed
+  successfully
 
 #### `mpi_part` backend attempt
 
@@ -448,7 +569,7 @@ Follow-up finding and fix:
   flags use `no_argument`
 - after rebuilding, the same spaced-argument command succeeded
 
-### Additional test-driven fix found during smoke testing
+### Additional test-driven fixes found during smoke testing
 
 Early smoke-test runs of otherwise successful kernels still exited with a driver
 cleanup error because several granularity-module `clean()` functions returned
@@ -466,13 +587,26 @@ Fix applied:
 These cleanup functions now return `0`, and the successful smoke-test commands
 above now exit cleanly.
 
+Later `partitioned_send_bench` smoke testing also exposed two kernel-local issues:
+- `partitioned_send_bench` captured kernel CLI arguments in `parse_args(...)` but did not apply
+  them during initialization, so minimal smoke-test commands silently fell back
+  to heavyweight defaults
+- `partitioned_send_bench` worker threads called `threads_synch(NULL)`, which crashed under the
+  pthread backend because the barrier lives on the actual `threads_request*`
+
+Fix applied:
+- `src/kernel/kernel_partitioned_send_bench.cpp` now parses CLI values into temporary option
+  state, copies that state into kernel-owned configuration during init, and
+  releases it during cleanup
+- `partitioned_send_bench` worker arguments now carry the live `threads_request*`, and the
+  worker synchronization points use that request instead of `NULL`
+
 ## What has not yet been verified
 
 The following have **not** yet been established by actual runtime testing in
 this revival effort:
-- broader smoke tests for additional active kernels beyond the currently
-  exercised `heat_diffusion_2d`, `collective_bench`, and `cmb` set across the
-  non-default communication backends
+- backend-spanning runtime coverage for the newly added `jacobi_residual_2d` and
+  `heat_diffusion_3d` kernels beyond the initial `mpi_pt2pt` smoke shapes
 - runtime coverage for `mpi_part`, OpenSHMEM, and Cray SHMEM paths in an
   environment where they are available
 - numerical/performance regression baselines
@@ -482,10 +616,8 @@ this revival effort:
 ## Suggested next verification step
 
 A sensible next step is to expand the smoke-test matrix cautiously around:
-- additional active kernels such as `gran_bench` and `partsend`, especially over
-  `mpi_pers` and `mpi_rma`
-- broader collective coverage over additional active communication backends now
-  that the short `mpi_pt2pt` collective path covers the full declared wrapper
-  surface
+- whether `partitioned_send_bench` should eventually gain a more explicit lightweight
+  verification mode rather than relying on its current benchmark-shaped loop
+- whether any additional backend-spanning checks belong in `verify-extended.sh`
 - backend-specific environment notes for warnings such as the Open MPI OSC/UCX
   messages seen with `mpi_rma`

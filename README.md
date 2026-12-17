@@ -7,6 +7,26 @@ abstraction layers.
 For session-specific verification results, commands actually run, and current
 revival-status notes, see [VERIFICATION.md](VERIFICATION.md).
 
+A wiki-style documentation tree now exists under [docs/](docs/index.md)
+so the project is easier to explore by topic:
+- [Getting Started](docs/getting-started.md)
+- [Support Matrix](docs/support-matrix.md)
+- [Build and Running](docs/build-and-running.md)
+- [Architecture Overview](docs/architecture-overview.md)
+- [Kernels](docs/kernels/index.md)
+- [Communication Backends](docs/communication/index.md)
+- [Granularity Modules](docs/granularity/index.md)
+- [Threading Backends](docs/threading/index.md)
+- [Testing and Verification](docs/testing/index.md)
+- [Research Directions](docs/research-directions/index.md)
+
+Common quick-reference pages inside that tree:
+- [Kernel CLI Reference](docs/kernels/cli-reference.md)
+- [Communication Surface Reference](docs/communication/surface-reference.md)
+- [Granularity Policy Reference](docs/granularity/policy-reference.md)
+- [Threading Execution Model](docs/threading/execution-model.md)
+- [Verification Coverage Map](docs/testing/coverage-map.md)
+
 ## Overview
 
 MiniMOD is organized as a runtime-selected framework with four main layers:
@@ -103,8 +123,10 @@ The project now includes two script entry points for practical verification:
 - `verify-short.sh` is the fast regression baseline for the revived active path,
   including a short targeted `collective_bench` run that exercises barrier,
   broadcast, `allreduce`, `reduce`, and `allgather`
-- `verify-extended.sh` runs the short baseline first, then adds heavier checks
-  such as the full heavier `collective_bench` sweep on `mpi_pers`
+- `verify-extended.sh` runs the short baseline first, then adds broader active-
+  backend validation using the same short verified command shapes for
+  `collective_bench`, `granularity_bench`, and `channel_bench` on `mpi_pers`
+  and `mpi_rma`
 
 By default, `verify-short.sh` auto-detects whether the current build includes
 OpenMP and runs the conditional OpenMP check only when that path is available.
@@ -122,104 +144,41 @@ mpirun -n 2 ./build/minimod cmb mpi_pt2pt fine pthreads -p 1 -i 1 -m 1 -s 8 -t 1
 mpirun -n 2 ./build/minimod cmb mpi_pt2pt bins_nminus pthreads -p 1 -i 1 -m 1 -s 8 -t 1 -ct 0 -n 1
 ```
 
-## Module inventory and status snapshot
+## Current status snapshot
 
-The lists below distinguish between what is present in the source tree, what is
-on the active build/loader path, and what has actually been exercised during the
-current revival work. See `VERIFICATION.md` for the exact commands and runtime
-notes behind these labels.
+For the detailed per-module view, use:
+- [Support Matrix](docs/support-matrix.md)
+- [Build and Running](docs/build-and-running.md)
+- [Testing and Verification](docs/testing/index.md)
+- [Verification Coverage Map](docs/testing/coverage-map.md)
 
-### Status legend
+At a high level, the current revival status is:
 
-- **Actively verified** — on the active path and exercised by successful runtime
-  checks in the current revival effort
-- **Active but lightly verified** — on the active path, but not yet covered by
-  the practical smoke-test subset used so far
+- **Actively verified core kernels:** `heat_diffusion_2d`, `cmb`,
+  `collective_bench`, `channel_bench`, `granularity_bench`, and
+  `partitioned_send_bench`
+- **Active but lightly verified kernels:** `jacobi_residual_2d` and
+  `heat_diffusion_3d`
+- **Actively verified communication backends:** `mpi_pt2pt`, `mpi_pers`, and
+  `mpi_rma`
+- **Actively verified granularity modules:** `bulk`, `fine`, `bins`,
+  `bins_nminus`, `offload`, `offload_bins`, and `offload_bins_nminus`
+- **Actively verified baseline threading backend:** `pthreads`
+- **Conditional / verified when enabled:** `openmp`
+- **Conditional communication backends:** `mpi_part`, `openshmem`, and
+  `crayshmem`
+- **Dormant or separately tracked paths:** `mpi_pcl`, `kernel_config.cpp`, and
+  conditionally referenced-in-code kernels such as `minimd` / `minife`
+
+The support labels used throughout the docs are:
+- **Actively verified** — on the active path and exercised successfully in the
+  current revival effort
+- **Active but lightly verified** — on the active path, but not yet in the
+  practical scripted subset or broader backend matrix
 - **Conditional** — available only when the corresponding build feature and
   environment support are present
 - **Dormant** — present in the tree but not on the active default path, or not
-  presently buildable in this tree as-is
-
-### Kernels
-
-**Actively verified kernels**
-- `heat_diffusion_2d` *(canonical public heat-diffusion kernel; used with both
-  `pthreads` and `openmp` threading backends in the current verification work)*
-- `cmb`
-- `collective_bench`
-
-**Active but lightly verified kernels**
-- `channel_bench` *(active, but too heavy for the current short smoke-test
-  subset)*
-- `gran_bench`
-- `partsend`
-
-**Conditionally referenced in code, but not part of the current default tree**
-- `minimd`
-- `minife`
-
-**Dormant / not on the active path**
-- `kernel_config.cpp` defines `kernel_config_load(...)`, but it is not currently
-  wired into the active kernel registration/build path
-- the older `sample` and `sample_thread` heat-diffusion development-step paths
-  have been removed from the source tree and are no longer part of the project’s
-  public kernel surface
-
-### Communication backends
-
-**Actively verified communication backends**
-- `mpi_pt2pt`
-- `mpi_pers`
-- `mpi_rma`
-
-Current verification coverage over these active backends includes successful
-runtime checks with `cmb`, `collective_bench`, and `heat_diffusion_2d`.
-The verification notes also include targeted range-send seam checks, covering:
-- fallback `comm_channel_send_range(...)` behavior through `mpi_pt2pt`
-- native `channel_send_range(...)` behavior through `mpi_rma`
-
-Current collective-coverage note:
-- the short verification lane now includes a targeted `collective_bench` run that
-  exercises barrier, broadcast, `allreduce`, `reduce`, and `allgather` on the
-  active `mpi_pt2pt` path
-- the heavier extended lane still remains useful for broader collective behavior
-  over additional communication backends such as `mpi_pers`
-
-**Conditional communication backends**
-- `mpi_part` *(only when MPI partitioned communication is enabled and supported)*
-- `openshmem` *(only when `ENABLE_OPEN_SHMEM=ON`)*
-- `crayshmem` *(only when `ENABLE_CRAY_SHMEM=ON`)*
-
-**Dormant / separately tracked communication backend**
-- `mpi_pcl`
-
-### Granularity modules
-
-**Actively verified granularity modules**
-- `bulk`
-- `fine`
-- `bins`
-- `bins_nminus`
-- `offload`
-- `offload_bins`
-- `offload_bins_nminus`
-
-The current revival work has exercised at least one minimal two-rank CMB smoke
-test for each of these active loader-path granularity names. The verification
-notes also include targeted `mpi_rma` checks for the range-send-style
-granularity modules (`bins_nminus` and `offload_bins_nminus`).
-
-Note: these names are taken from the current source tree. Their presence does
-**not** by itself confirm accelerator/GPU support in the repository.
-
-### Threading backends
-
-**Actively verified threading backend**
-- `pthreads`
-
-**Conditional / verified when enabled**
-- `openmp` *(only when OpenMP is enabled and found; exercised by the current
-  `heat_diffusion_2d` verification run)*
+  presently buildable/usable as-is
 
 ## CMB notes relevant to current research use
 
@@ -234,10 +193,14 @@ That makes it a strong existing foundation for future work on:
 - replayable timing inputs
 - proxy/instrumentation-generated timing traces
 
-## Documentation gaps
+## Remaining documentation gaps
 
-The following still need fuller user-facing documentation:
-- kernel-specific argument reference
-- more operational explanation of CMB timing-input modes
-- a deliberately maintained long-term support matrix
-- scripted short-verification guidance separate from heavier benchmark runs
+The wiki and top-level docs now cover the active module surface, build/run model,
+verification lanes, and the current support matrix.
+
+The main user-facing documentation gaps that still remain are:
+- fuller kernel-by-kernel argument reference coverage
+- more operational explanation of CMB timing-input and replay semantics
+- optional-backend build/runtime guidance for environments that actually provide
+  `mpi_part`, OpenSHMEM, or Cray SHMEM
+- a longer-term maintained support/verification policy as the active surface continues to evolve
